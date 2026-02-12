@@ -1,0 +1,141 @@
+const Room = require('../models/room.model');
+const Showtime = require('../models/showtime.model');
+
+// Crear una nueva sala
+async function createRoom(req, res) {
+  try {
+    const { name, capacity, type } = req.body;
+
+    // Validaciones individuales (para cumplir con los tests)
+    if (!name) {
+      return res.status(400).json({ message: 'Name is required' });
+    }
+    if (capacity === null) {
+      return res.status(400).json({ message: 'Capacity is required' });
+    }
+    if (!type) {
+      return res.status(400).json({ message: 'Type is required' });
+    }
+
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      return res
+        .status(400)
+        .json({ message: 'The capacity must be a positive number.' });
+    }
+
+    if (!['2D', '3D', 'VIP'].includes(type)) {
+      return res
+        .status(400)
+        .json({ message: 'Invalid type, must be 2D, 3D or VIP' });
+    }
+
+    const room = await Room.create({ name, capacity, type, user_id: req.userId });
+    res.status(201).json(room);
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ message: 'The name of the room already exists' });
+    }
+
+    res.status(500).json({ message: 'Error creating room', error: error.message });
+  }
+}
+
+// Obtener todas las salas del usuario autenticado
+async function getRooms(req, res) {
+  try {
+    const rooms = await Room.find({ user_id: req.userId });
+    res.json(rooms);
+  } catch (error) {
+    res.status(500).json({ message: 'Error retrieving rooms', error: error.message });
+  }
+}
+
+// Obtener una sala por ID (solo si pertenece al usuario autenticado)
+async function getRoomById(req, res) {
+  try {
+    const { id } = req.params;
+    const room = await Room.findOne({ _id: id, user_id: req.userId });
+    if (!room) {
+      return res.status(404).json({ message: 'Room not found or unauthorized' });
+    }
+    res.json(room);
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({ message: 'Invalid ID' });
+    }
+    res.status(500).json({ message: 'Error retrieving room', error: error.message });
+  }
+}
+
+// Actualizar una sala por ID (solo si pertenece al usuario autenticado)
+async function updateRoom(req, res) {
+  try {
+    const { id } = req.params;
+    const { name, capacity, type } = req.body;
+
+    if (!name && !capacity && !type) {
+      return res.status(400).json({
+        message: 'At least one field (name, capacity, type) is required to update',
+      });
+    }
+
+    // Verificar que la sala existe y pertenece al usuario
+    const existingRoom = await Room.findOne({ _id: id, user_id: req.userId });
+    if (!existingRoom) {
+      return res.status(404).json({ message: 'Room not found or unauthorized' });
+    }
+
+    const room = await Room.findByIdAndUpdate(
+      id,
+      { name, capacity, type },
+      { new: true, runValidators: true }
+    );
+    if (!room) {
+      return res.status(404).json({ message: 'Room not found' });
+    }
+    res.json(room);
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({ message: 'Invalid ID' });
+    }
+
+    res.status(500).json({ message: 'Error updating the room', error: error.message });
+  }
+}
+
+// Eliminar una sala por ID (solo si pertenece al usuario autenticado)
+async function deleteRoom(req, res) {
+  try {
+    const { id } = req.params;
+
+    // Verificar que la sala existe y pertenece al usuario
+    const room = await Room.findOne({ _id: id, user_id: req.userId });
+    if (!room) {
+      return res.status(404).json({ message: 'Room not found or unauthorized' });
+    }
+
+    // Verificar si la sala está siendo usada en algún showtime
+    const showtimesUsingRoom = await Showtime.countDocuments({ room_id: id });
+    if (showtimesUsingRoom > 0) {
+      return res.status(400).json({
+        message: 'Cannot delete room because it is being used in one or more showtimes'
+      });
+    }
+
+    await Room.findByIdAndDelete(id);
+    res.status(200).json({ message: 'Room successfully removed' });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({ message: 'Invalid ID' });
+    }
+    res.status(500).json({ message: 'Error deleting room', error: error.message });
+  }
+}
+
+module.exports = {
+  createRoom,
+  getRooms,
+  getRoomById,
+  updateRoom,
+  deleteRoom,
+};
